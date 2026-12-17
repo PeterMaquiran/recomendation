@@ -1,0 +1,41 @@
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+    editable: true
+    jsonData:
+      derivedFields:
+        # Logs → Zipkin (Click trace_id in a log to view the Zipkin timeline)
+        - name: TraceID
+          matcherRegex: "(?:traceI[dD]|trace_id|tid)[=:\\\"\\s]+([a-fA-F0-9]{16,32})"
+          datasourceUid: zipkin
+          url: "$${__value.raw}"
+          urlDisplayLabel: "View Trace"
+
+        # 🔹 Open external Zipkin UI
+        - name: Open in Zipkin
+          matcherRegex: "(?:traceI[dD]|trace_id|tid)[=:\\\"\\s]+([a-fA-F0-9]{16,32})"
+          url: "https://zipkin.tvone.ao/zipkin/traces/$${__value.raw}"
+          urlDisplayLabel: "Zipkin UI"
+
+  - name: Zipkin
+    type: zipkin
+    access: proxy
+    url: http://zipkin:9411
+    editable: true    
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-5m"   # Tightened to 5 mins based on your sub-second latency
+        spanEndTimeShift: "5m"
+        filterByTraceID: true
+        filterBySpanID: false
+        # Map Zipkin span tags to your actual Loki stream labels
+        tags:
+          - key: 'service.name'     # Extracted from the span's tags object
+            value: 'service_name'   # Matches your specific Loki label key
+            # 🔹 Add this mapTagOptions block explicitly

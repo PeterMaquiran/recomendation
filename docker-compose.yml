@@ -1,0 +1,90 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: nginx
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./static-fcm:/usr/share/nginx/html/fcm:ro
+    ports:
+      - "8080:80" # Optional: local access for testing
+    depends_on:
+      - grafana
+      - zipkin
+      - loki
+    networks:
+      - obs-net
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - nginx
+    networks:
+      - obs-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_DOMAIN=grafana.tvone.ao
+      - GF_SERVER_ROOT_URL=https://grafana.tvone.ao/
+      - GF_SECURITY_CSRF_TRUSTED_ORIGINS=grafana.tvone.ao
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - loki
+      - zipkin
+    networks:
+      - obs-net
+
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - ./loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    networks:
+      - obs-net
+
+  zipkin:
+    image: openzipkin/zipkin:latest
+    container_name: zipkin
+    restart: unless-stopped
+    environment:
+      - STORAGE_TYPE=mem # Change to elasticsearch/mysql for persistent traces
+    networks:
+      - obs-net
+
+  notif-api:
+    build: ./notif-api
+    container_name: notif-api
+    restart: unless-stopped
+    environment:
+      - PORT=3001
+      - OTEL_SERVICE_NAME=notif-broadcast-api
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+      - FIREBASE_SERVICE_ACCOUNT_JSON=${FIREBASE_SERVICE_ACCOUNT_JSON}
+    depends_on:
+      - zipkin
+    networks:
+      - obs-net
+
+networks:
+  obs-net:
+    driver: bridge
+
+volumes:
+  grafana-data:
+  loki-data:
